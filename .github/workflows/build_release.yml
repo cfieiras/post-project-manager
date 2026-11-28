@@ -1,4 +1,4 @@
-name: Build Portable Release
+name: Build Portable and Installer Release
 
 on:
   push:
@@ -28,27 +28,44 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Build Standalone Executable with PyInstaller
+      - name: Build Executable with PyInstaller
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}"
-          if (-not $ver) { $ver = "v1.0.3" }
-          $exe_name = "PostProjectManager_$ver"
-          Write-Host "Building executable: $exe_name.exe"
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag) { $tag = "v1.4.0" }
+          $ver_clean = $tag.TrimStart('v')
+
+          Write-Host "Compiling portable binary..."
           pyinstaller --noconsole --onefile `
-            --name "$exe_name" `
+            --name "PostProjectManager" `
+            --distpath "dist/portable" `
             --icon "src/ui/icons/app_icon.ico" `
             --add-data "templates/default_template.json;templates" `
             --add-data "src/ui/icons;src/ui/icons" `
             --clean `
             src/main.py
 
+          # Create named portable executable in dist
+          Copy-Item "dist/portable/PostProjectManager.exe" "dist/PostProjectManager_${tag}_Portable.exe"
+
+      - name: Build Windows Installer with Inno Setup
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag) { $tag = "v1.4.0" }
+          $ver_clean = $tag.TrimStart('v')
+
+          Write-Host "Compiling Windows installer with Inno Setup..."
+          & "iscc" /DAppVer="$ver_clean" installer/setup.iss
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           name: "Post Project Manager ${{ github.ref_name }}"
-          files: dist/*.exe
+          files: |
+            dist/*_Setup.exe
+            dist/*_Portable.exe
           draft: false
           prerelease: false
           generate_release_notes: true

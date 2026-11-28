@@ -36,6 +36,7 @@ from .publish_dialog import PublishDialog
 from .studio_settings_dialog import StudioSettingsDialog
 from .theme import get_app_icon, get_app_icon_pixmap
 from .toast_notification import show_toast
+from .update_dialog import UpdateDialog
 
 
 STATUS_STYLES = {
@@ -904,16 +905,19 @@ class ProjectManagerWindow(QMainWindow):
         dlg = ActivityFeedDialog(self.collab_manager, self.project_path.name, parent=self)
         dlg.exec()
 
-    def on_update_found(self, new_ver: str, release_url: str, body: str):
+    def on_update_found(self, release_info: dict):
         """Handles background check detection of a newer GitHub release."""
+        new_tag = release_info.get("tag", "New Version")
+        self.cached_update_info = release_info
+
         show_toast(
             self,
             "Update Available",
-            f"A newer version ({new_ver}) is available on GitHub!\nVisit repository to update.",
+            f"Version {new_tag} is available to install! Open Settings or check the status bar.",
             "✨",
-            duration_ms=6000
+            duration_ms=7000
         )
-        self.status_bar.showMessage(f"✨ New version available on GitHub: {new_ver}", 20000)
+        self.status_bar.showMessage(f"✨ New update {new_tag} available! Open Settings to install.", 30000)
 
     def apply_status_pill_style(self, combo: QComboBox, status: str):
         style = STATUS_STYLES.get(status, STATUS_STYLES["Not Started"])

@@ -30,10 +30,10 @@ It eliminates repetitive manual setup, ensures bulletproof folder conventions, a
 No installation, complex environments, or admin privileges required:
 
 1. Go to the project's **[GitHub Releases page](https://github.com/cfieiras/post-project-manager/releases)**.
-2. Download the latest pre-built portable bundle (`Post_Project_Manager_v1.4.0_win64.zip`).
-3. Extract the `.zip` anywhere (e.g. `C:\Tools\PostProjectManager` or an external drive).
-4. Run `PostProjectManager.exe` (or `python src/main.py` if running from source).
-5. **Point to your Projects Directory:** On first launch, simply select the root directory where your studio or personal projects live. Everything is resolved relatively from that point forward!
+2. Choose your preferred package:
+   - **Windows Installer (`PostProjectManager_v1.4.0_Setup.exe`):** Recommended for daily use. Installs clean desktop & start menu shortcuts, uninstaller, and automatic associations.
+   - **Portable Standalone (`PostProjectManager_v1.4.0_Portable.exe`):** Single executable with zero installation needed. Run directly from a folder or USB drive.
+3. **Point to your Projects Directory:** On first launch, simply select the root directory where your studio or personal projects live. Everything is resolved relatively from that point forward!
 
 > [!NOTE]
 > **Windows SmartScreen Notice:**  

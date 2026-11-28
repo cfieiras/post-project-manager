@@ -23,7 +23,10 @@ from ..core.collaboration_manager import (
     get_current_user_name, set_current_user_name,
     get_client_id, get_cloud_credentials, save_cloud_credentials
 )
+from ..core.update_checker import check_for_updates_sync
+from ..version import __version__
 from .theme import get_app_icon
+from .update_dialog import UpdateDialog
 
 
 def auto_detect_dcc_paths() -> Dict[str, str]:
@@ -320,6 +323,23 @@ class StudioSettingsDialog(QDialog):
         cloud_form.addRow("Supabase Anon Key:", self.supabase_key_edit)
 
         collab_layout.addWidget(cloud_group)
+
+        # Software Updates Group
+        updates_group = QGroupBox("Application Updates")
+        up_layout = QHBoxLayout(updates_group)
+        up_layout.setSpacing(10)
+
+        ver_lbl = QLabel(f"Installed Version: <b>v{__version__}</b>")
+        ver_lbl.setStyleSheet("color: #a0a0aa; font-size: 11px;")
+        up_layout.addWidget(ver_lbl)
+
+        up_layout.addStretch()
+
+        btn_check_up = QPushButton("🔍 Check for Updates Now")
+        btn_check_up.clicked.connect(self.on_check_updates_clicked)
+        up_layout.addWidget(btn_check_up)
+
+        collab_layout.addWidget(updates_group)
         collab_layout.addStretch()
 
         collab_btn_bar = QHBoxLayout()
@@ -444,4 +464,19 @@ class StudioSettingsDialog(QDialog):
             self, "Collaboration Saved",
             f"Artist profile and cloud sync settings updated successfully!\nActive Artist: {new_name or 'Default'}"
         )
+
+    def on_check_updates_clicked(self):
+        self.setCursor(Qt.WaitCursor)
+        info = check_for_updates_sync()
+        self.unsetCursor()
+
+        if info:
+            dlg = UpdateDialog(info, parent=self)
+            dlg.exec()
+        else:
+            QMessageBox.information(
+                self, "Up to Date",
+                f"You are currently using the latest release (v{__version__})!\nNo updates found on GitHub."
+            )
+
 
