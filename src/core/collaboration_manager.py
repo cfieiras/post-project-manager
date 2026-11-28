@@ -63,6 +63,31 @@ def save_cloud_credentials(url: str, anon_key: str) -> bool:
     return save_app_config(cfg)
 
 
+def test_cloud_connection(url: str, anon_key: str) -> Tuple[bool, str]:
+    """Tests if Supabase URL and Anon Key are valid and reach the REST endpoint."""
+    if not url or not anon_key:
+        return False, "URL and Anon Key cannot be empty."
+    clean_url = url.strip().rstrip("/")
+    if not clean_url.startswith(("http://", "https://")):
+        return False, "URL must start with https:// or http://"
+    try:
+        import urllib.request
+        endpoint = f"{clean_url}/rest/v1/"
+        headers = {
+            "apikey": anon_key.strip(),
+            "Authorization": f"Bearer {anon_key.strip()}",
+            "User-Agent": "PostProjectManager-App"
+        }
+        req = urllib.request.Request(endpoint, headers=headers)
+        with urllib.request.urlopen(req, timeout=5) as response:
+            if response.status in (200, 204):
+                return True, "Connection successful! Supabase REST API is reachable."
+            return True, f"Connected with HTTP {response.status}."
+    except Exception as e:
+        return False, f"Connection failed: {e}"
+
+
+
 def ensure_project_uuid(project_meta_file: Path, meta_dict: Dict[str, Any]) -> str:
     """
     Ensures that a project has a persistent project_uuid in project_meta.json.
@@ -276,6 +301,89 @@ class CollaborationManager:
         })
         self.activities = self._load_json(self.activity_file, default=[])
         self.user_name = get_current_user_name()
+        self.pull_from_cloud()
+
+    def pull_from_cloud(self):
+        """Pulls active locks, published versions, and activity feed from Supabase."""
+        creds = get_cloud_credentials()
+        url = creds.get("supabase_url")
+        key = creds.get("supabase_anon_key")
+        if not url or not key:
+            return
+
+        clean_url = url.strip().rstrip("/")
+        headers = self._get_cloud_headers(key)
+
+        try:
+            import urllib.request
+
+            # 1. Pull active locks
+            locks_url = f"{clean_url}/rest/v1/active_locks?project_uuid=eq.{self.project_uuid}&select=*"
+            req_locks = urllib.request.Request(locks_url, headers=headers)
+            with urllib.request.urlopen(req_locks, timeout=3) as resp:
+                if resp.status == 200:
+                    remote_locks = json.loads(resp.read().decode("utf-8"))
+                    changed = False
+                    for l in remote_locks:
+                        k = l.get("shot_key")
+                        if k and (k not in self.data["active_locks"] or self.data["active_locks"][k].get("client_id") != self.client_id):
+                            self.data["active_locks"][k] = {
+                                "user_name": l.get("user_name"),
+                                "client_id": l.get("client_id"),
+                                "software": l.get("software"),
+                                "version": l.get("version"),
+                                "acquired_at": l.get("updated_at"),
+                                "timestamp": time.time()
+                            }
+                            changed = True
+                    if changed:
+                        self._save_json(self.collab_file, self.data)
+
+            # 2. Pull published versions
+            pub_url = f"{clean_url}/rest/v1/published_versions?project_uuid=eq.{self.project_uuid}&select=*"
+            req_pub = urllib.request.Request(pub_url, headers=headers)
+            with urllib.request.urlopen(req_pub, timeout=3) as resp:
+                if resp.status == 200:
+                    remote_pubs = json.loads(resp.read().decode("utf-8"))
+                    changed = False
+                    for p in remote_pubs:
+                        k = p.get("shot_key")
+                        if k:
+                            self.data["published_versions"][k] = {
+                                "version": p.get("version"),
+                                "published_by": p.get("published_by"),
+                                "published_at": p.get("published_at"),
+                                "notes": p.get("notes", "")
+                            }
+                            changed = True
+                    if changed:
+                        self._save_json(self.collab_file, self.data)
+
+            # 3. Pull recent activity feed
+            act_url = f"{clean_url}/rest/v1/activity_feed?project_uuid=eq.{self.project_uuid}&order=created_at.desc&limit=50&select=*"
+            req_act = urllib.request.Request(act_url, headers=headers)
+            with urllib.request.urlopen(req_act, timeout=3) as resp:
+                if resp.status == 200:
+                    remote_acts = json.loads(resp.read().decode("utf-8"))
+                    existing_msgs = {a.get("message") for a in self.activities}
+                    for a in reversed(remote_acts):
+                        msg = a.get("message")
+                        if msg and msg not in existing_msgs:
+                            created = a.get("created_at", "")
+                            time_str = created[11:16] if len(created) >= 16 else ""
+                            date_str = created[:10] if len(created) >= 10 else ""
+                            self.activities.insert(0, {
+                                "id": str(uuid.uuid4()),
+                                "timestamp": time_str,
+                                "date": date_str,
+                                "user_name": a.get("user_name"),
+                                "action_type": a.get("action_type"),
+                                "message": msg
+                            })
+                    self._save_json(self.activity_file, self.activities)
+        except Exception:
+            pass
+
 
     # ================= 4. CLOUD SYNC (SUPABASE / REST) =================
 

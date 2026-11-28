@@ -21,7 +21,8 @@ from ..core.delivery_manager import DeliveryManager
 from ..core.nuke_runner import find_nuke_executable
 from ..core.collaboration_manager import (
     get_current_user_name, set_current_user_name,
-    get_client_id, get_cloud_credentials, save_cloud_credentials
+    get_client_id, get_cloud_credentials, save_cloud_credentials,
+    test_cloud_connection
 )
 from ..core.update_checker import check_for_updates_sync
 from ..version import __version__
@@ -322,6 +323,10 @@ class StudioSettingsDialog(QDialog):
         self.supabase_key_edit.setEchoMode(QLineEdit.PasswordEchoOnEdit)
         cloud_form.addRow("Supabase Anon Key:", self.supabase_key_edit)
 
+        btn_test_cloud = QPushButton("🔌 Test Connection")
+        btn_test_cloud.clicked.connect(self.on_test_supabase_clicked)
+        cloud_form.addRow("", btn_test_cloud)
+
         collab_layout.addWidget(cloud_group)
 
         # Software Updates Group
@@ -478,5 +483,18 @@ class StudioSettingsDialog(QDialog):
                 self, "Up to Date",
                 f"You are currently using the latest release (v{__version__})!\nNo updates found on GitHub."
             )
+
+    def on_test_supabase_clicked(self):
+        url = self.supabase_url_edit.text().strip()
+        key = self.supabase_key_edit.text().strip()
+        self.setCursor(Qt.WaitCursor)
+        ok, msg = test_cloud_connection(url, key)
+        self.unsetCursor()
+
+        if ok:
+            QMessageBox.information(self, "Connection Successful", f"✅ {msg}")
+        else:
+            QMessageBox.warning(self, "Connection Error", f"❌ {msg}")
+
 
 
