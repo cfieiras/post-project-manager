@@ -19,6 +19,10 @@ from PySide6.QtWidgets import (
 from ..core.config_manager import get_dcc_paths, save_dcc_paths
 from ..core.delivery_manager import DeliveryManager
 from ..core.nuke_runner import find_nuke_executable
+from ..core.collaboration_manager import (
+    get_current_user_name, set_current_user_name,
+    get_client_id, get_cloud_credentials, save_cloud_credentials
+)
 from .theme import get_app_icon
 
 
@@ -273,6 +277,61 @@ class StudioSettingsDialog(QDialog):
 
         self.tabs.addTab(tab_review, "Review Render Specs")
 
+        # ================= TAB 4: ARTIST & COLLABORATION =================
+        tab_collab = QWidget()
+        collab_layout = QVBoxLayout(tab_collab)
+        collab_layout.setContentsMargins(14, 14, 14, 14)
+        collab_layout.setSpacing(12)
+
+        collab_info = QLabel(
+            "<b style='color: #4da6ff; font-size: 14px;'>Artist Identity & Cloud Collaboration</b><br>"
+            "Configure your artist display name and optional Supabase credentials for real-time multi-user sync.<br>"
+            "If cloud credentials are empty, Post Project Manager runs in 100% offline-first local mode."
+        )
+        collab_info.setWordWrap(True)
+        collab_layout.addWidget(collab_info)
+
+        user_group = QGroupBox("Artist Profile")
+        user_form = QFormLayout(user_group)
+        user_form.setSpacing(10)
+
+        self.artist_name_edit = QLineEdit(get_current_user_name())
+        self.artist_name_edit.setPlaceholderText("e.g. Cristian F.")
+        user_form.addRow("Display Name:", self.artist_name_edit)
+
+        station_id_lbl = QLabel(f"<code>{get_client_id()}</code>")
+        station_id_lbl.setStyleSheet("color: #a0a0aa; font-size: 11px;")
+        user_form.addRow("Station Client UUID:", station_id_lbl)
+
+        collab_layout.addWidget(user_group)
+
+        cloud_group = QGroupBox("Supabase Real-Time Cloud Sync (Optional)")
+        cloud_form = QFormLayout(cloud_group)
+        cloud_form.setSpacing(10)
+
+        creds = get_cloud_credentials()
+        self.supabase_url_edit = QLineEdit(creds.get("supabase_url", ""))
+        self.supabase_url_edit.setPlaceholderText("https://your-project.supabase.co")
+        cloud_form.addRow("Supabase URL:", self.supabase_url_edit)
+
+        self.supabase_key_edit = QLineEdit(creds.get("supabase_anon_key", ""))
+        self.supabase_key_edit.setPlaceholderText("eyJh... (Anon Public Key)")
+        self.supabase_key_edit.setEchoMode(QLineEdit.PasswordEchoOnEdit)
+        cloud_form.addRow("Supabase Anon Key:", self.supabase_key_edit)
+
+        collab_layout.addWidget(cloud_group)
+        collab_layout.addStretch()
+
+        collab_btn_bar = QHBoxLayout()
+        collab_btn_bar.addStretch()
+        btn_save_collab = QPushButton("Save Collaboration Settings")
+        btn_save_collab.setObjectName("primaryButton")
+        btn_save_collab.clicked.connect(self.on_save_collab_settings)
+        collab_btn_bar.addWidget(btn_save_collab)
+        collab_layout.addLayout(collab_btn_bar)
+
+        self.tabs.addTab(tab_collab, "Collaboration & Team")
+
         self.tabs.setCurrentIndex(active_tab)
         main_layout.addWidget(self.tabs)
 
@@ -373,3 +432,16 @@ class StudioSettingsDialog(QDialog):
             self.accept()
         else:
             QMessageBox.critical(self, "Error", msg)
+
+    def on_save_collab_settings(self):
+        new_name = self.artist_name_edit.text().strip()
+        if new_name:
+            set_current_user_name(new_name)
+        new_url = self.supabase_url_edit.text().strip()
+        new_key = self.supabase_key_edit.text().strip()
+        save_cloud_credentials(new_url, new_key)
+        QMessageBox.information(
+            self, "Collaboration Saved",
+            f"Artist profile and cloud sync settings updated successfully!\nActive Artist: {new_name or 'Default'}"
+        )
+

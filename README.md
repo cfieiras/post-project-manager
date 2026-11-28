@@ -29,8 +29,8 @@ It eliminates repetitive manual setup, ensures bulletproof folder conventions, a
 ## 📦 How to Download from GitHub Releases
 No installation, complex environments, or admin privileges required:
 
-1. Go to the project's **[GitHub Releases page](https://github.com/)**.
-2. Download the latest pre-built portable bundle (`Post_Project_Manager_v1.0.0_win64.zip`).
+1. Go to the project's **[GitHub Releases page](https://github.com/cfieiras/post-project-manager/releases)**.
+2. Download the latest pre-built portable bundle (`Post_Project_Manager_v1.4.0_win64.zip`).
 3. Extract the `.zip` anywhere (e.g. `C:\Tools\PostProjectManager` or an external drive).
 4. Run `PostProjectManager.exe` (or `python src/main.py` if running from source).
 5. **Point to your Projects Directory:** On first launch, simply select the root directory where your studio or personal projects live. Everything is resolved relatively from that point forward!
@@ -164,13 +164,24 @@ Built-in desktop player for quick, dependency-free dailies inspection:
 
 ---
 
+## 🌐 7. Real-Time Multi-User Collaboration & Publish Flow (v1.4.0)
+
+- **Zero-Config Sync (Project UUID):** Every project automatically maintains a unique `project_uuid` in `_pipeline/project_meta.json`. When team members sync project folders over Dropbox, Google Drive, or studio NAS, the app connects immediately without logins or server setup.
+- **Shot Locking & Concurrency Protection:** When an artist opens a shot in Nuke, Blender, Maya, or Houdini, a live lock badge (`🔒 Artist (v002 in Nuke)`) alerts the team. If another artist opens the shot, an intelligent prompt prevents overwriting and offers to create an isolated personal work copy (`..._comp_v002_username.nk`).
+- **Official Publish & Review Workflow:** Single-click **🚀 Publish** button freezes the current version, prompts for supervisor review notes, sets status to `Pending Review`, and triggers headless proxy/EXR renders.
+- **Smart Next-Version Prompting:** Opening an already published shot prompts the artist to automatically duplicate to the next version (`v003`), conforming Nuke Write nodes on the fly.
+- **In-App Toast Alerts & Real-Time Activity Feed:** Floating desktop notifications and a searchable team activity log (`🔔 Activity`) keep everyone updated on renders, notes, and shot progress.
+- **In-App Update Checker:** Automatically checks GitHub Releases in the background and alerts artists when an update is available.
+
+---
+
 ## 🚀 Wishlist & Upcoming Roadmap
 - [ ] **Sequence Timeline Render / Cut Review:** One-click automated compilation that stitches all rendered shots in a sequence (or the entire project) into a single continuous editorial video file.
 - [ ] **Automatic Burn-In Slate Generator:** Dynamic burned-in metadata (shot code, frame number, timecode, artist, and version) on rendered daily review movies.
 - [ ] **One-Click Project Backup & Archive:** Built-in tool to package and compress an entire project or selected sequences (with options to exclude heavy caches or temp files) into a clean backup archive.
 - [ ] **Automated Plate Denoising Pipeline:** Automated background denoising for ingested raw plates (using Neat Video or ML Denoisers) generating clean working plates and grain cache passes.
-- [ ] **Real-Time Collaborative Multi-User Sync:** Live synchronization and conflict-free sharing of project JSON metadata across network collaborators and cloud-synced teams to keep everyone up-to-date with the latest shot changes, supervisor notes, and delivery updates.
-- [ ] **In-App Update Alerts:** Automatic background check against GitHub Releases to notify artists when a new version or hotfix is available, complete with changelog highlights and one-click update access.
+- [x] **Real-Time Collaborative Multi-User Sync:** Live synchronization and conflict-free sharing of project JSON metadata across network collaborators and cloud-synced teams (Completed in v1.4.0).
+- [x] **In-App Update Alerts:** Automatic background check against GitHub Releases to notify artists when a new version or hotfix is available, complete with changelog highlights and one-click update access (Completed in v1.4.0).
 
 ---
 

@@ -20,16 +20,22 @@ from PySide6.QtWidgets import (
     QStatusBar, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
 )
 
+from ..core.collaboration_manager import CollaborationManager, get_current_user_name
 from ..core.config_manager import get_dcc_paths
 from ..core.delivery_manager import DeliveryManager
 from ..core.nuke_runner import find_nuke_executable
 from ..core.shot_scanner import ShotScanner
 from ..core.thumbnail_generator import ThumbnailManager
+from ..core.update_checker import UpdateCheckerThread
+from .activity_feed_dialog import ActivityFeedDialog
 from .batch_render_dialog import BatchRenderDialog
 from .delivery_setup_dialog import DeliverySetupDialog
+from .open_shot_dialog import OpenShotDecisionDialog
 from .player_dialog import ReviewPlayerDialog
+from .publish_dialog import PublishDialog
 from .studio_settings_dialog import StudioSettingsDialog
 from .theme import get_app_icon, get_app_icon_pixmap
+from .toast_notification import show_toast
 
 
 STATUS_STYLES = {
@@ -51,10 +57,12 @@ class ProjectManagerWindow(QMainWindow):
 
         self.meta = self.load_json(self.meta_file)
         self.shot_data = self.load_json(self.shot_data_file)
+        self.collab_manager = CollaborationManager(self.project_path, self.meta)
         self.scanned_shots: List[Dict[str, Any]] = []
         self.active_status_filter = "All"
         self.all_selected_state = False
         self.render_queue_dialog: Optional[BatchRenderDialog] = None
+        self.active_processes: List[subprocess.Popen] = []
 
         self.setWindowTitle(f"Project Manager - {self.project_path.name}")
         self.setWindowIcon(get_app_icon())
@@ -67,6 +75,11 @@ class ProjectManagerWindow(QMainWindow):
 
         # Check delivery folder setup after window is displayed
         QTimer.singleShot(150, self.check_initial_delivery_setup)
+
+        # Check for GitHub updates in background
+        self.update_checker = UpdateCheckerThread(parent=self)
+        self.update_checker.update_found.connect(self.on_update_found)
+        self.update_checker.start()
 
     def init_ui(self):
         central = QWidget()
@@ -102,6 +115,15 @@ class ProjectManagerWindow(QMainWindow):
             self.seq_filter_combo.addItem(seq_name)
         self.seq_filter_combo.currentTextChanged.connect(self.apply_filter)
         top_bar.addWidget(self.seq_filter_combo)
+
+        self.btn_activity = QPushButton("🔔 Activity")
+        self.btn_activity.setToolTip("Open Real-Time Activity Feed & Audit Log")
+        self.btn_activity.clicked.connect(self.open_activity_feed)
+        top_bar.addWidget(self.btn_activity)
+
+        self.artist_lbl = QLabel(f"👤 <b>{self.collab_manager.user_name}</b>")
+        self.artist_lbl.setStyleSheet("background-color: #1a222d; color: #4da6ff; border: 1px solid #2196f3; border-radius: 4px; padding: 4px 8px; font-size: 11px;")
+        top_bar.addWidget(self.artist_lbl)
 
         self.btn_settings = QPushButton("⚙ Settings")
         self.btn_settings.clicked.connect(self.open_studio_settings)
@@ -161,7 +183,7 @@ class ProjectManagerWindow(QMainWindow):
         self.table.setColumnCount(10)
         self.table.setHorizontalHeaderLabels([
             "Select", "Thumbnail", "Shot & Scenes", "Status", "Notes & Supervisor Feedback",
-            "Latest Review", "Hires Status", "Comp Sync", "Render Action", "Delivery"
+            "Latest Review", "Hires Status", "Comp Sync", "Publish & Render", "Delivery"
         ])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -172,7 +194,7 @@ class ProjectManagerWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.Interactive)
-        self.table.setColumnWidth(8, 200)
+        self.table.setColumnWidth(8, 280)
         self.table.horizontalHeader().setSectionResizeMode(9, QHeaderView.Interactive)
         self.table.setColumnWidth(9, 240)
         self.table.setWordWrap(True)
@@ -254,7 +276,7 @@ class ProjectManagerWindow(QMainWindow):
             if item:
                 shot = item.data(Qt.UserRole)
                 if shot and shot.get("latest_script_path"):
-                    self.launch_file(Path(shot["latest_script_path"]))
+                    self.safe_launch_dcc(shot, Path(shot["latest_script_path"]), "Nuke")
 
     def on_header_clicked(self, logical_index: int):
         if logical_index == 0:
@@ -423,6 +445,10 @@ class ProjectManagerWindow(QMainWindow):
         return delivered
 
     def refresh_shots(self):
+        self.collab_manager.reload()
+        if hasattr(self, "artist_lbl"):
+            self.artist_lbl.setText(f"👤 <b>{self.collab_manager.user_name}</b>")
+
         sequences = self.meta.get("sequences", {})
         self.scanned_shots = ShotScanner.scan_all_shots(self.project_path, sequences)
 
@@ -499,22 +525,46 @@ class ProjectManagerWindow(QMainWindow):
                 thumb_btn.clicked.connect(lambda _, s=shot: self.open_player(s))
             self.table.setCellWidget(row, 1, thumb_btn)
 
-            # 2. Shot ID & DCC Quick-Launch Badges
+            # 2. Shot ID & DCC Quick-Launch Badges + Live Lock / Published Badges
             shot_widget = QWidget()
             sw_layout = QVBoxLayout(shot_widget)
             sw_layout.setContentsMargins(6, 4, 6, 4)
-            sw_layout.setSpacing(4)
+            sw_layout.setSpacing(3)
+
+            top_row_lbl = QHBoxLayout()
+            top_row_lbl.setContentsMargins(0, 0, 0, 0)
+            top_row_lbl.setSpacing(6)
 
             shot_name_lbl = QLabel(f"<b>{shot['shot_name']}</b>")
             shot_name_lbl.setStyleSheet("font-size: 13px; color: #ffffff;")
-            sw_layout.addWidget(shot_name_lbl)
+            top_row_lbl.addWidget(shot_name_lbl)
+
+            # Check locks
+            is_locked, lock = self.collab_manager.is_locked_by_other(shot_key)
+            if is_locked and lock:
+                l_user = lock.get("user_name", "Team")
+                l_ver = lock.get("version", "")
+                lock_lbl = QLabel(f"🔒 {l_user} ({l_ver})")
+                lock_lbl.setStyleSheet("background-color: #4a2810; color: #ffb74d; border: 1px solid #ff9800; border-radius: 3px; font-size: 10px; font-weight: bold; padding: 1px 4px;")
+                lock_lbl.setToolTip(f"Locked by {l_user} since {lock.get('acquired_at', '')}")
+                top_row_lbl.addWidget(lock_lbl)
+
+            # Check published
+            pub_info = self.collab_manager.get_published_info(shot_key)
+            if pub_info:
+                p_ver = pub_info.get("version", "")
+                pub_lbl = QLabel(f"✔ {p_ver}")
+                pub_lbl.setStyleSheet("background-color: #1a2733; color: #4da6ff; border: 1px solid #2196f3; border-radius: 3px; font-size: 9px; font-weight: bold; padding: 1px 4px;")
+                pub_lbl.setToolTip(f"Published by {pub_info.get('published_by', 'Team')} on {pub_info.get('published_at', '')}")
+                top_row_lbl.addWidget(pub_lbl)
+
+            top_row_lbl.addStretch()
+            sw_layout.addLayout(top_row_lbl)
 
             # DCC Badges Row
             badges_layout = QHBoxLayout()
             badges_layout.setSpacing(4)
-
-            shot_dir = Path(shot.get("shot_dir", ""))
-            self.add_dcc_badges(shot_dir, badges_layout)
+            self.add_dcc_badges(shot, badges_layout)
             sw_layout.addLayout(badges_layout)
 
             # Store shot data in hidden item
@@ -582,13 +632,24 @@ class ProjectManagerWindow(QMainWindow):
                 item_sync.setForeground(QColor("#81c784"))
             self.table.setItem(row, 7, item_sync)
 
-            # 8. Render Action Buttons (Explicit Version Indication)
+            # 8. Render & Publish Action Buttons (Explicit Version Indication)
             render_widget = QWidget()
             rw_layout = QHBoxLayout(render_widget)
             rw_layout.setContentsMargins(2, 2, 2, 2)
             rw_layout.setSpacing(4)
 
             script_ver = shot.get("latest_script_version") or "v001"
+
+            # Publish Button
+            btn_publish = QPushButton("🚀 Publish")
+            btn_publish.setToolTip(f"Publish {script_ver} with notes and submit to review")
+            btn_publish.setStyleSheet(
+                "QPushButton { background-color: #ff9800; color: #101010; font-weight: bold; font-size: 11px; padding: 2px 7px; border-radius: 3px; } "
+                "QPushButton:hover { background-color: #ffa726; }"
+            )
+            btn_publish.clicked.connect(lambda _, s=shot: self.open_publish_dialog(s))
+            rw_layout.addWidget(btn_publish)
+
             btn_r_rev = QPushButton(f"▶ {script_ver}")
             btn_r_rev.setToolTip(f"Render Review for {script_ver}")
             btn_r_rev.clicked.connect(lambda _, s=shot: self.render_single_shot(s, "Write_REVIEW"))
@@ -669,8 +730,10 @@ class ProjectManagerWindow(QMainWindow):
 
         self.status_bar.showMessage(f"Displaying {len(shots)} of {len(self.scanned_shots)} shots.")
 
-    def add_dcc_badges(self, shot_dir: Path, layout: QHBoxLayout):
+    def add_dcc_badges(self, shot: Dict[str, Any], layout: QHBoxLayout):
         """Adds compact, clickable quick-launch badges for detected DCC files."""
+        shot_dir = Path(shot.get("shot_dir", ""))
+
         # 1. Nuke
         comp_scripts_dir = shot_dir / "comp" / "scripts"
         if comp_scripts_dir.exists():
@@ -679,7 +742,7 @@ class ProjectManagerWindow(QMainWindow):
                 btn_nk = QPushButton("NK")
                 btn_nk.setToolTip(f"Open Nuke: {nk_files[0].name}")
                 btn_nk.setStyleSheet("background-color: #e65100; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_nk.clicked.connect(lambda _, f=nk_files[0]: self.launch_file(f))
+                btn_nk.clicked.connect(lambda _, f=nk_files[0], s=shot: self.safe_launch_dcc(s, f, "Nuke"))
                 layout.addWidget(btn_nk)
 
             # After Effects
@@ -688,7 +751,7 @@ class ProjectManagerWindow(QMainWindow):
                 btn_ae = QPushButton("AE")
                 btn_ae.setToolTip(f"Open After Effects: {aep_files[0].name}")
                 btn_ae.setStyleSheet("background-color: #7b1fa2; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_ae.clicked.connect(lambda _, f=aep_files[0]: self.launch_file(f))
+                btn_ae.clicked.connect(lambda _, f=aep_files[0], s=shot: self.safe_launch_dcc(s, f, "After Effects"))
                 layout.addWidget(btn_ae)
 
         # 2. 3D DCC Scenes
@@ -700,7 +763,7 @@ class ProjectManagerWindow(QMainWindow):
                 btn_bl = QPushButton("BL")
                 btn_bl.setToolTip(f"Open Blender: {blend_files[0].name}")
                 btn_bl.setStyleSheet("background-color: #f57c00; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_bl.clicked.connect(lambda _, f=blend_files[0]: self.launch_file(f))
+                btn_bl.clicked.connect(lambda _, f=blend_files[0], s=shot: self.safe_launch_dcc(s, f, "Blender"))
                 layout.addWidget(btn_bl)
 
             # Maya
@@ -709,7 +772,7 @@ class ProjectManagerWindow(QMainWindow):
                 btn_my = QPushButton("MY")
                 btn_my.setToolTip(f"Open Maya: {maya_files[0].name}")
                 btn_my.setStyleSheet("background-color: #0097a7; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_my.clicked.connect(lambda _, f=maya_files[0]: self.launch_file(f))
+                btn_my.clicked.connect(lambda _, f=maya_files[0], s=shot: self.safe_launch_dcc(s, f, "Maya"))
                 layout.addWidget(btn_my)
 
             # Houdini
@@ -718,7 +781,7 @@ class ProjectManagerWindow(QMainWindow):
                 btn_hd = QPushButton("HD")
                 btn_hd.setToolTip(f"Open Houdini: {hip_files[0].name}")
                 btn_hd.setStyleSheet("background-color: #d84315; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_hd.clicked.connect(lambda _, f=hip_files[0]: self.launch_file(f))
+                btn_hd.clicked.connect(lambda _, f=hip_files[0], s=shot: self.safe_launch_dcc(s, f, "Houdini"))
                 layout.addWidget(btn_hd)
 
             # Cinema 4D
@@ -727,7 +790,7 @@ class ProjectManagerWindow(QMainWindow):
                 btn_c4d = QPushButton("C4D")
                 btn_c4d.setToolTip(f"Open Cinema 4D: {c4d_files[0].name}")
                 btn_c4d.setStyleSheet("background-color: #1976d2; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_c4d.clicked.connect(lambda _, f=c4d_files[0]: self.launch_file(f))
+                btn_c4d.clicked.connect(lambda _, f=c4d_files[0], s=shot: self.safe_launch_dcc(s, f, "Cinema 4D"))
                 layout.addWidget(btn_c4d)
 
         # 3. Unreal Engine
@@ -738,10 +801,119 @@ class ProjectManagerWindow(QMainWindow):
                 btn_ue = QPushButton("UE")
                 btn_ue.setToolTip(f"Open Unreal Engine: {uprojects[0].name}")
                 btn_ue.setStyleSheet("background-color: #0288d1; color: #ffffff; font-size: 9px; font-weight: bold; padding: 1px 5px; border-radius: 3px;")
-                btn_ue.clicked.connect(lambda _, f=uprojects[0]: self.launch_file(f))
+                btn_ue.clicked.connect(lambda _, f=uprojects[0], s=shot: self.safe_launch_dcc(s, f, "Unreal"))
                 layout.addWidget(btn_ue)
 
         layout.addStretch()
+
+    def safe_launch_dcc(self, shot: Dict[str, Any], file_path: Path, software: str):
+        """
+        Safely launches a DCC file after evaluating team concurrency locks and
+        published version protection.
+        """
+        shot_key = f"{shot['seq_name']}_{shot['shot_name']}"
+        shot_display = f"{shot['seq_name']} / {shot['shot_name']}"
+
+        is_locked, lock = self.collab_manager.is_locked_by_other(shot_key)
+        ver = ShotScanner.extract_version(file_path.name)
+        ver_str = f"v{ver:03d}" if ver is not None else "v001"
+        is_pub = self.collab_manager.is_version_published(shot_key, ver_str)
+        pub_info = self.collab_manager.get_published_info(shot_key)
+
+        file_to_open = file_path
+
+        # If locked or already published, prompt artist with safe options
+        if is_locked or is_pub:
+            dlg = OpenShotDecisionDialog(
+                filepath=file_path,
+                shot_display=shot_display,
+                is_locked_by_other=is_locked,
+                lock_info=lock,
+                is_published=is_pub,
+                published_info=pub_info,
+                user_name=self.collab_manager.user_name,
+                parent=self
+            )
+            if dlg.exec() != QDialog.Accepted:
+                return
+            chosen = dlg.get_file_to_open()
+            if not chosen:
+                return
+            file_to_open = chosen
+
+        # Acquire lock in collaboration manager
+        target_ver = ShotScanner.extract_version(file_to_open.name)
+        target_ver_str = f"v{target_ver:03d}" if target_ver is not None else ver_str
+        self.collab_manager.acquire_lock(shot_key, software, target_ver_str)
+
+        # Launch
+        self.launch_file(file_to_open)
+        show_toast(self, "Scene Launched", f"Opened {file_to_open.name} ({software})", "🚀")
+        self.refresh_shots()
+
+    def open_publish_dialog(self, shot: Dict[str, Any]):
+        """Opens publish modal to freeze version, save notes, update status, and render."""
+        shot_key = f"{shot['seq_name']}_{shot['shot_name']}"
+        saved_info = self.shot_data.get(shot_key, {})
+        target_ver = shot.get("latest_script_version") or "v001"
+
+        dlg = PublishDialog(
+            shot_data=shot,
+            target_version=target_ver,
+            current_notes=saved_info.get("notes", ""),
+            user_name=self.collab_manager.user_name,
+            parent=self
+        )
+        if dlg.exec() == QDialog.Accepted:
+            confirmed, notes, r_rev, r_hires = dlg.get_result()
+            if not confirmed:
+                return
+
+            renders = []
+            if r_rev:
+                renders.append("Review")
+            if r_hires:
+                renders.append("Hires")
+
+            # 1. Mark as published in Collab Manager
+            self.collab_manager.mark_version_published(shot_key, target_ver, notes, renders)
+
+            # 2. Update local shot_data
+            saved_info["notes"] = notes
+            saved_info["status"] = "Pending Review"
+            saved_info["published_version"] = target_ver
+            self.shot_data[shot_key] = saved_info
+            self.save_shot_data()
+
+            # 3. Trigger requested renders
+            if r_rev:
+                self.render_single_shot(shot, "Write_REVIEW")
+            if r_hires:
+                self.render_single_shot(shot, "Write_HIRES")
+
+            show_toast(
+                self,
+                "Shot Published",
+                f"{shot['shot_name']} ({target_ver}) published & submitted for review",
+                "🚀"
+            )
+            self.refresh_shots()
+
+    def open_activity_feed(self):
+        """Opens real-time team activity feed dialog."""
+        dlg = ActivityFeedDialog(self.collab_manager, self.project_path.name, parent=self)
+        dlg.exec()
+
+    def on_update_found(self, new_ver: str, release_url: str, body: str):
+        """Handles background check detection of a newer GitHub release."""
+        show_toast(
+            self,
+            "Update Available",
+            f"A newer version ({new_ver}) is available on GitHub!\nVisit repository to update.",
+            "✨",
+            duration_ms=6000
+        )
+        self.status_bar.showMessage(f"✨ New version available on GitHub: {new_ver}", 20000)
 
     def apply_status_pill_style(self, combo: QComboBox, status: str):
         style = STATUS_STYLES.get(status, STATUS_STYLES["Not Started"])
@@ -753,6 +925,8 @@ class ProjectManagerWindow(QMainWindow):
             self.shot_data[shot_key] = {}
         self.shot_data[shot_key]["status"] = status
         self.save_shot_data()
+        self.collab_manager.log_activity("status_changed", f"{self.collab_manager.user_name} changed {shot_key} status to {status}")
+        show_toast(self, "Status Updated", f"{shot_key} ➔ {status}", "🏷️")
 
     def on_notes_changed(self, shot_key: str, notes: str):
         if shot_key not in self.shot_data:
@@ -1031,6 +1205,10 @@ class ProjectManagerWindow(QMainWindow):
 
         title_action = menu.addAction(f"🎬 Shot: {shot_name}")
         title_action.setEnabled(False)
+
+        act_pub = menu.addAction(f"🚀 Publish Shot ({shot.get('latest_script_version') or 'v001'})...")
+        act_pub.triggered.connect(lambda _, s=shot: self.open_publish_dialog(s))
+
         menu.addSeparator()
 
         scenes_found = False
@@ -1239,3 +1417,10 @@ class ProjectManagerWindow(QMainWindow):
                 subprocess.run(["xdg-open", deliv_dir])
         else:
             QMessageBox.information(self, "Delivery", "Delivery directory is not configured yet.")
+
+    def closeEvent(self, event):
+        if hasattr(self, "update_checker") and self.update_checker.isRunning():
+            self.update_checker.quit()
+            self.update_checker.wait(500)
+        super().closeEvent(event)
+

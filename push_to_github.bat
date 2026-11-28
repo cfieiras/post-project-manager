@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 echo ==========================================================
-echo   Pushing Post Project Manager (v1.3.0) to GitHub
+echo   Pushing Post Project Manager (v1.4.0) to GitHub
 echo ==========================================================
 echo.
 git push origin main --tags
