@@ -56,7 +56,7 @@ jobs:
           $ver_clean = $tag.TrimStart('v')
 
           Write-Host "Compiling Windows installer with Inno Setup..."
-          & "iscc" /DAppVer="$ver_clean" installer/setup.iss
+          & "iscc" /DAppVer="$ver_clean" /O"dist" installer/setup.iss
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
