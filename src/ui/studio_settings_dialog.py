@@ -289,8 +289,8 @@ class StudioSettingsDialog(QDialog):
 
         collab_info = QLabel(
             "<b style='color: #4da6ff; font-size: 14px;'>Artist Identity & Cloud Collaboration</b><br>"
-            "Configure your artist display name and optional Supabase credentials for real-time multi-user sync.<br>"
-            "If cloud credentials are empty, Post Project Manager runs in 100% offline-first local mode."
+            "Configure your artist display name and check cloud synchronization status.<br>"
+            "Active shot locks, version history, and real-time activity sync automatically across team members."
         )
         collab_info.setWordWrap(True)
         collab_layout.addWidget(collab_info)
@@ -309,22 +309,26 @@ class StudioSettingsDialog(QDialog):
 
         collab_layout.addWidget(user_group)
 
-        cloud_group = QGroupBox("Supabase Real-Time Cloud Sync (Optional)")
+        # Cloud Sync Group (clean, professional, vendor-neutral)
+        cloud_group = QGroupBox("Cloud Sync")
         cloud_form = QFormLayout(cloud_group)
         cloud_form.setSpacing(10)
 
         creds = get_cloud_credentials()
-        self.supabase_url_edit = QLineEdit(creds.get("supabase_url", ""))
-        self.supabase_url_edit.setPlaceholderText("https://your-project.supabase.co")
-        cloud_form.addRow("Supabase URL:", self.supabase_url_edit)
+        has_cloud = bool(creds.get("supabase_url") and creds.get("supabase_anon_key"))
+        status_text = "<span style='color: #4caf50;'>● Connected</span> (Online Sync Active)" if has_cloud else "<span style='color: #9e9e9e;'>○ Offline Mode</span>"
+        self.cloud_status_lbl = QLabel(status_text)
+        cloud_form.addRow("Sync Status:", self.cloud_status_lbl)
 
-        self.supabase_key_edit = QLineEdit(creds.get("supabase_anon_key", ""))
-        self.supabase_key_edit.setPlaceholderText("eyJh... (Anon Public Key)")
-        self.supabase_key_edit.setEchoMode(QLineEdit.PasswordEchoOnEdit)
-        cloud_form.addRow("Supabase Anon Key:", self.supabase_key_edit)
+        cloud_desc = QLabel(
+            "Synchronizes active shot locks, official published versions, and team activity feeds in real-time."
+        )
+        cloud_desc.setStyleSheet("color: #a0a0aa; font-size: 11px;")
+        cloud_desc.setWordWrap(True)
+        cloud_form.addRow("", cloud_desc)
 
         btn_test_cloud = QPushButton("🔌 Test Connection")
-        btn_test_cloud.clicked.connect(self.on_test_supabase_clicked)
+        btn_test_cloud.clicked.connect(self.on_test_cloud_clicked)
         cloud_form.addRow("", btn_test_cloud)
 
         collab_layout.addWidget(cloud_group)
@@ -462,12 +466,9 @@ class StudioSettingsDialog(QDialog):
         new_name = self.artist_name_edit.text().strip()
         if new_name:
             set_current_user_name(new_name)
-        new_url = self.supabase_url_edit.text().strip()
-        new_key = self.supabase_key_edit.text().strip()
-        save_cloud_credentials(new_url, new_key)
         QMessageBox.information(
-            self, "Collaboration Saved",
-            f"Artist profile and cloud sync settings updated successfully!\nActive Artist: {new_name or 'Default'}"
+            self, "Settings Saved",
+            f"Artist profile updated successfully!\nActive Artist: {new_name or 'Default'}"
         )
 
     def on_check_updates_clicked(self):
@@ -484,17 +485,26 @@ class StudioSettingsDialog(QDialog):
                 f"You are currently using the latest release (v{__version__})!\nNo updates found on GitHub."
             )
 
-    def on_test_supabase_clicked(self):
-        url = self.supabase_url_edit.text().strip()
-        key = self.supabase_key_edit.text().strip()
+    def on_test_cloud_clicked(self):
+        creds = get_cloud_credentials()
+        url = creds.get("supabase_url", "").strip()
+        key = creds.get("supabase_anon_key", "").strip()
+
+        if not url or not key:
+            QMessageBox.information(
+                self, "Cloud Sync Status",
+                "Cloud sync is running in local offline-first mode.\nNo cloud service configured."
+            )
+            return
+
         self.setCursor(Qt.WaitCursor)
         ok, msg = test_cloud_connection(url, key)
         self.unsetCursor()
 
         if ok:
-            QMessageBox.information(self, "Connection Successful", f"✅ {msg}")
+            QMessageBox.information(self, "Cloud Connection", "✅ Cloud sync connection is healthy and active!")
         else:
-            QMessageBox.warning(self, "Connection Error", f"❌ {msg}")
+            QMessageBox.warning(self, "Cloud Connection", f"❌ Unable to reach cloud sync service:\n{msg}")
 
 
 

@@ -200,11 +200,16 @@ class ShotScanner:
         return data
 
     @classmethod
-    def scan_all_shots(cls, project_dir: Path, sequences: Dict[str, List[str]]) -> List[Dict[str, Any]]:
-        """Scans all sequences and shots in the project."""
+    def scan_all_shots(cls, project_dir: Path, sequences: Dict[str, List[str]], progress_callback=None) -> List[Dict[str, Any]]:
+        """Scans all sequences and shots in the project with optional progress reporting."""
         all_shots = []
+        total_shots = sum(len(shots) for shots in sequences.values()) if sequences else 0
+        current = 0
         for seq_name, shots in sequences.items():
             for shot_name in shots:
+                current += 1
+                if progress_callback:
+                    progress_callback(current, total_shots, f"Scanning {seq_name} / {shot_name}...")
                 shot_data = cls.scan_shot(project_dir, seq_name, shot_name)
                 all_shots.append(shot_data)
         return all_shots

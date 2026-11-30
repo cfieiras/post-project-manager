@@ -50,16 +50,23 @@ STATUS_STYLES = {
 
 
 class ProjectManagerWindow(QMainWindow):
-    def __init__(self, project_path: Path, parent=None):
+    def __init__(self, project_path: Path, preloaded_data: Optional[Dict[str, Any]] = None, parent=None):
         super().__init__(parent)
         self.project_path = project_path
         self.meta_file = self.project_path / "_pipeline" / "project_meta.json"
         self.shot_data_file = self.project_path / "_pipeline" / "shot_data.json"
 
-        self.meta = self.load_json(self.meta_file)
-        self.shot_data = self.load_json(self.shot_data_file)
-        self.collab_manager = CollaborationManager(self.project_path, self.meta)
-        self.scanned_shots: List[Dict[str, Any]] = []
+        if preloaded_data:
+            self.meta = preloaded_data.get("meta") or self.load_json(self.meta_file)
+            self.shot_data = preloaded_data.get("shot_data") or self.load_json(self.shot_data_file)
+            self.collab_manager = preloaded_data.get("collab_manager") or CollaborationManager(self.project_path, self.meta)
+            self.scanned_shots: List[Dict[str, Any]] = preloaded_data.get("scanned_shots") or []
+        else:
+            self.meta = self.load_json(self.meta_file)
+            self.shot_data = self.load_json(self.shot_data_file)
+            self.collab_manager = CollaborationManager(self.project_path, self.meta)
+            self.scanned_shots = []
+
         self.active_status_filter = "All"
         self.all_selected_state = False
         self.render_queue_dialog: Optional[BatchRenderDialog] = None
@@ -72,7 +79,10 @@ class ProjectManagerWindow(QMainWindow):
 
         self.init_ui()
         self.setup_shortcuts()
-        self.refresh_shots()
+        if preloaded_data and self.scanned_shots:
+            self.update_counts_and_filters()
+        else:
+            self.refresh_shots()
 
         # Check delivery folder setup after window is displayed
         QTimer.singleShot(150, self.check_initial_delivery_setup)
@@ -131,7 +141,7 @@ class ProjectManagerWindow(QMainWindow):
         top_bar.addWidget(self.btn_settings)
 
         btn_refresh = QPushButton("↻ Refresh Disk")
-        btn_refresh.clicked.connect(self.refresh_shots)
+        btn_refresh.clicked.connect(lambda: self.refresh_shots(show_loader=True))
         top_bar.addWidget(btn_refresh)
 
         main_layout.addLayout(top_bar)
@@ -445,13 +455,26 @@ class ProjectManagerWindow(QMainWindow):
             delivered.append(saved_ver)
         return delivered
 
-    def refresh_shots(self):
-        self.collab_manager.reload()
-        if hasattr(self, "artist_lbl"):
-            self.artist_lbl.setText(f"👤 <b>{self.collab_manager.user_name}</b>")
+    def refresh_shots(self, show_loader: bool = False):
+        if show_loader:
+            from .project_loader_dialog import ProjectLoaderDialog
+            data = ProjectLoaderDialog.load(self.project_path, parent=self)
+            if data:
+                self.meta = data.get("meta") or self.meta
+                self.shot_data = data.get("shot_data") or self.shot_data
+                self.collab_manager = data.get("collab_manager") or self.collab_manager
+                self.scanned_shots = data.get("scanned_shots") or []
+                self.update_counts_and_filters()
+                return
 
+        self.collab_manager.reload()
         sequences = self.meta.get("sequences", {})
         self.scanned_shots = ShotScanner.scan_all_shots(self.project_path, sequences)
+        self.update_counts_and_filters()
+
+    def update_counts_and_filters(self):
+        if hasattr(self, "artist_lbl"):
+            self.artist_lbl.setText(f"👤 <b>{self.collab_manager.user_name}</b>")
 
         # Update outdated button count
         outdated_count = sum(1 for s in self.scanned_shots if s.get("is_outdated"))

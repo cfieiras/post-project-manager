@@ -5,6 +5,7 @@ from .project_manager_window import ProjectManagerWindow
 from .player_dialog import ReviewPlayerDialog
 from .batch_render_dialog import BatchRenderDialog
 from .delivery_setup_dialog import DeliverySetupDialog
+from .project_loader_dialog import ProjectLoaderDialog
 
 __all__ = [
     "MainWindow",
@@ -13,5 +14,6 @@ __all__ = [
     "ProjectManagerWindow",
     "ReviewPlayerDialog",
     "BatchRenderDialog",
-    "DeliverySetupDialog"
+    "DeliverySetupDialog",
+    "ProjectLoaderDialog"
 ]

@@ -22,6 +22,7 @@ from ..version import __version__, __app_name__
 from .create_dialog import ProjectDialog
 from .settings_dialog import SettingsDialog
 from .project_manager_window import ProjectManagerWindow
+from .project_loader_dialog import ProjectLoaderDialog
 from .theme import get_app_icon, get_app_icon_pixmap
 
 
@@ -317,7 +318,11 @@ class MainWindow(QMainWindow):
             return
 
         proj_path = Path(proj["path"])
-        self.mgr_win = ProjectManagerWindow(proj_path, parent=self)
+        preloaded = ProjectLoaderDialog.load(proj_path, parent=self)
+        if not preloaded:
+            return
+
+        self.mgr_win = ProjectManagerWindow(proj_path, preloaded_data=preloaded, parent=self)
         self.mgr_win.show()
 
     def open_edit_dialog(self):

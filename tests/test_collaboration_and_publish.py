@@ -89,6 +89,33 @@ class TestCollaborationAndPublish(unittest.TestCase):
         user_copy = create_user_work_copy(p, "Martín")
         self.assertEqual(user_copy.name, "sq010_sh010_comp_v002_mart_n.nk")
 
+    def test_scan_all_shots_progress(self):
+        from src.core.shot_scanner import ShotScanner
+        callbacks = []
+        def on_prog(curr, tot, msg):
+            callbacks.append((curr, tot, msg))
+
+        shots = ShotScanner.scan_all_shots(self.project_path, self.meta["sequences"], progress_callback=on_prog)
+        self.assertEqual(len(shots), 2)
+        self.assertEqual(len(callbacks), 2)
+        self.assertEqual(callbacks[-1][0], 2)
+        self.assertEqual(callbacks[-1][1], 2)
+
+    def test_project_load_worker(self):
+        from src.ui.project_loader_dialog import ProjectLoadWorker
+        worker = ProjectLoadWorker(self.project_path)
+        progress_events = []
+        finished_data = {}
+
+        worker.progress.connect(lambda c, t, m: progress_events.append((c, t, m)))
+        worker.finished.connect(lambda d: finished_data.update(d))
+
+        worker.run()
+        self.assertTrue(len(progress_events) >= 3)
+        self.assertIn("meta", finished_data)
+        self.assertIn("scanned_shots", finished_data)
+        self.assertEqual(len(finished_data["scanned_shots"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

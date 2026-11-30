@@ -88,7 +88,7 @@ def test_cloud_connection(url: str, anon_key: str) -> Tuple[bool, str]:
         req = urllib.request.Request(endpoint, headers=headers)
         with urllib.request.urlopen(req, timeout=5) as response:
             if response.status in (200, 204):
-                return True, "Connection successful! Supabase REST API is reachable."
+                return True, "Connection successful! Cloud sync service is active and reachable."
             return True, f"Connected with HTTP {response.status}."
     except Exception as e:
         return False, f"Connection failed: {e}"
