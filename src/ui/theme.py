@@ -5,8 +5,8 @@ crisp, high-contrast, fully functional arrows in QComboBox, QSpinBox, and QMenu.
 """
 
 from pathlib import Path
-from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
-from PIL import Image, ImageDraw
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QBrush, QColor, QIcon, QImage, QPainter, QPalette, QPixmap, QPolygonF
 
 
 def _ensure_icons_exist() -> dict[str, str]:
@@ -26,22 +26,27 @@ def _ensure_icons_exist() -> dict[str, str]:
     def draw_arrow(path: Path, direction: str, color: tuple, size=(16, 16)):
         if path.exists():
             return
-        img = Image.new("RGBA", size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
+        img = QImage(size[0], size[1], QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        painter = QPainter(img)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor(*color)))
         w, h = size
-        cx, cy = w // 2, h // 2
+        cx, cy = w / 2.0, h / 2.0
 
         if direction == "down":
-            points = [(cx - 4, cy - 2), (cx + 4, cy - 2), (cx, cy + 2)]
-            draw.polygon(points, fill=color)
+            poly = QPolygonF([QPointF(cx - 4, cy - 2), QPointF(cx + 4, cy - 2), QPointF(cx, cy + 2)])
         elif direction == "up":
-            points = [(cx - 4, cy + 2), (cx + 4, cy + 2), (cx, cy - 2)]
-            draw.polygon(points, fill=color)
+            poly = QPolygonF([QPointF(cx - 4, cy + 2), QPointF(cx + 4, cy + 2), QPointF(cx, cy - 2)])
         elif direction == "right":
-            points = [(cx - 2, cy - 4), (cx - 2, cy + 4), (cx + 2, cy)]
-            draw.polygon(points, fill=color)
+            poly = QPolygonF([QPointF(cx - 2, cy - 4), QPointF(cx - 2, cy + 4), QPointF(cx + 2, cy)])
+        else:
+            poly = QPolygonF()
 
-        img.save(path)
+        painter.drawPolygon(poly)
+        painter.end()
+        img.save(str(path), "PNG")
 
     draw_arrow(icons["down"], "down", (190, 190, 200, 255))
     draw_arrow(icons["down_hover"], "down", (77, 166, 255, 255))

@@ -35,7 +35,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not $tag) { $tag = "v1.4.1" }
+          if (-not $tag) { $tag = "v1.4.2" }
           $ver_clean = $tag.TrimStart('v')
 
           if ($env:SUPABASE_URL -and $env:SUPABASE_ANON_KEY) {
@@ -64,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not $tag) { $tag = "v1.4.1" }
+          if (-not $tag) { $tag = "v1.4.2" }
           $ver_clean = $tag.TrimStart('v')
 
           Write-Host "Compiling Windows installer with Inno Setup..."
