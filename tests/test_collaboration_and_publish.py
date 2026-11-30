@@ -38,7 +38,7 @@ class TestCollaborationAndPublish(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     def test_version_bump(self):
-        self.assertEqual(__version__, "1.4.0")
+        self.assertEqual(__version__, "1.4.1")
         self.assertGreater(parse_semver(__version__), parse_semver("1.3.0"))
 
     def test_auto_project_uuid_generation(self):

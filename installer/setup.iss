@@ -1,7 +1,7 @@
 ; Inno Setup script for Post Project Manager
 #define AppTitle "Post Project Manager"
 #ifndef AppVer
-  #define AppVer "1.4.0"
+  #define AppVer "1.4.1"
 #endif
 #define AppAuthor "Cristian Fieiras"
 #define AppWebsite "https://github.com/cfieiras/post-project-manager"

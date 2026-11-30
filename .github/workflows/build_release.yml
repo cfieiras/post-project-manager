@@ -29,12 +29,13 @@ jobs:
           pip install -r requirements.txt
 
       - name: Build Executable with PyInstaller
+        shell: pwsh
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not $tag) { $tag = "v1.4.0" }
+          if (-not $tag) { $tag = "v1.4.1" }
           $ver_clean = $tag.TrimStart('v')
 
           if ($env:SUPABASE_URL -and $env:SUPABASE_ANON_KEY) {
@@ -63,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not $tag) { $tag = "v1.4.0" }
+          if (-not $tag) { $tag = "v1.4.1" }
           $ver_clean = $tag.TrimStart('v')
 
           Write-Host "Compiling Windows installer with Inno Setup..."
