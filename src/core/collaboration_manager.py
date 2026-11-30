@@ -46,12 +46,19 @@ def get_client_id() -> str:
     return client_id
 
 
+# Default Studio Supabase Credentials (baked into builds or overridden by env/user config)
+DEFAULT_SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+DEFAULT_SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+
+
 def get_cloud_credentials() -> Dict[str, str]:
     """Returns Supabase / Cloud configuration if provided."""
     cfg = load_app_config()
+    url = cfg.get("supabase_url", "").strip() or os.environ.get("SUPABASE_URL", "").strip() or DEFAULT_SUPABASE_URL
+    anon_key = cfg.get("supabase_anon_key", "").strip() or os.environ.get("SUPABASE_ANON_KEY", "").strip() or DEFAULT_SUPABASE_ANON_KEY
     return {
-        "supabase_url": cfg.get("supabase_url", "").strip(),
-        "supabase_anon_key": cfg.get("supabase_anon_key", "").strip()
+        "supabase_url": url,
+        "supabase_anon_key": anon_key
     }
 
 
